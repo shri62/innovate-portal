@@ -1,7 +1,12 @@
-// Load express router, the User model, and our token helper
+// Load express router, the User model, our token helper, and passport
 const router = require('express').Router();
 const { User } = require('../../models');
 const { signToken } = require('../../utils/auth');
+const passport = require('passport');
+
+// ─────────────────────────────────────────────
+// LOCAL LOGIN (email + password)
+// ─────────────────────────────────────────────
 
 // POST /api/users/register → create a new account
 router.post('/register', async (req, res) => {
@@ -60,6 +65,42 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err.message });
   }
+});
+
+// ─────────────────────────────────────────────
+// GITHUB LOGIN (OAuth 2.0)
+// ─────────────────────────────────────────────
+
+// GET /api/users/auth/github → send the user to GitHub to log in
+router.get(
+  '/auth/github',
+  passport.authenticate('github', { scope: ['user:email'], session: false })
+);
+
+// GET /api/users/auth/github/callback → GitHub sends the user back here
+router.get(
+  '/auth/github/callback',
+  passport.authenticate('github', {
+    session: false, // we use JWTs, not sessions
+    failureRedirect: '/api/users/auth/github/failure',
+  }),
+  (req, res) => {
+    // Passport found or created the user and put it on req.user
+    const token = signToken(req.user);
+
+    // If a front-end URL is set in .env, redirect there with the token
+    if (process.env.CLIENT_URL) {
+      return res.redirect(`${process.env.CLIENT_URL}?token=${token}`);
+    }
+
+    // Otherwise, show the token as JSON (easy to test in the browser)
+    res.json({ token, user: req.user });
+  }
+);
+
+// GET /api/users/auth/github/failure → GitHub login didn't work
+router.get('/auth/github/failure', (req, res) => {
+  res.status(401).json({ message: 'GitHub login failed' });
 });
 
 // Share the routes
